@@ -1,0 +1,49 @@
+android_app_import {
+    name: "Bug2GoStub",
+    apk: "proprietary/vendor/app/Bug2GoStub/Bug2GoStub.apk",
+    presigned: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    vendor: true,
+}
+
+android_app_import {
+    name: "com.motorola.android.jvtcmd",
+    apk: "proprietary/vendor/app/com.motorola.android.jvtcmd/com.motorola.android.jvtcmd.apk",
+    presigned: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    vendor: true,
+}
+
+android_app_import {
+    name: "com.motorola.android.settings.diag_mdlog",
+    apk: "proprietary/vendor/app/com.motorola.android.settings.diag_mdlog/com.motorola.android.settings.diag_mdlog.apk",
+    presigned: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    vendor: true,
+}
+
+android_app_import {
+    name: "SecProtect",
+    apk: "proprietary/vendor/app/SecProtect/SecProtect.apk",
+    presigned: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    vendor: true,
+}
+
+android_app_import {
+    name: "TimeService",
+    apk: "proprietary/vendor/app/TimeService/TimeService.apk",
+    presigned: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    vendor: true,
+}

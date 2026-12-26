@@ -1271,11 +1271,6 @@ PRODUCT_COPY_FILES += \
     vendor/motorola/pettyl/proprietary/vendor/compatibility_matrix.xml:$(TARGET_COPY_OUT_VENDOR)/compatibility_matrix.xml \
     vendor/motorola/pettyl/proprietary/vendor/manifest.xml:$(TARGET_COPY_OUT_VENDOR)/manifest.xml \
     vendor/motorola/pettyl/proprietary/vendor/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/ueventd.rc \
-    vendor/motorola/pettyl/proprietary/vendor/app/Bug2GoStub/Bug2GoStub.apk:$(TARGET_COPY_OUT_VENDOR)/app/Bug2GoStub/Bug2GoStub.apk \
-    vendor/motorola/pettyl/proprietary/vendor/app/com.motorola.android.jvtcmd/com.motorola.android.jvtcmd.apk:$(TARGET_COPY_OUT_VENDOR)/app/com.motorola.android.jvtcmd/com.motorola.android.jvtcmd.apk \
-    vendor/motorola/pettyl/proprietary/vendor/app/com.motorola.android.settings.diag_mdlog/com.motorola.android.settings.diag_mdlog.apk:$(TARGET_COPY_OUT_VENDOR)/app/com.motorola.android.settings.diag_mdlog/com.motorola.android.settings.diag_mdlog.apk \
-    vendor/motorola/pettyl/proprietary/vendor/app/SecProtect/SecProtect.apk:$(TARGET_COPY_OUT_VENDOR)/app/SecProtect/SecProtect.apk \
-    vendor/motorola/pettyl/proprietary/vendor/app/TimeService/TimeService.apk:$(TARGET_COPY_OUT_VENDOR)/app/TimeService/TimeService.apk \
     vendor/motorola/pettyl/proprietary/vendor/bin/cplay:$(TARGET_COPY_OUT_VENDOR)/bin/cplay \
     vendor/motorola/pettyl/proprietary/vendor/bin/hw/android.hardware.cas@1.0-service:$(TARGET_COPY_OUT_VENDOR)/bin/hw/android.hardware.cas@1.0-service \
     vendor/motorola/pettyl/proprietary/vendor/bin/hw/android.hardware.drm@1.0-service:$(TARGET_COPY_OUT_VENDOR)/bin/hw/android.hardware.drm@1.0-service \
@@ -1363,3 +1358,10 @@ PRODUCT_COPY_FILES += \
     vendor/motorola/pettyl/proprietary/vendor/lib/motorola.hardware.camera.provider@2.4_vendor.so:$(TARGET_COPY_OUT_VENDOR)/lib/motorola.hardware.camera.provider@2.4_vendor.so \
     vendor/motorola/pettyl/proprietary/vendor/radio/qcril_database/upgrade/3_version_qcrildb.sql:$(TARGET_COPY_OUT_VENDOR)/radio/qcril_database/upgrade/3_version_qcrildb.sql \
     vendor/motorola/pettyl/proprietary/vendor/radio/qcril_database/upgrade/4_version_qcrildb.sql:$(TARGET_COPY_OUT_VENDOR)/radio/qcril_database/upgrade/4_version_qcrildb.sql
+
+PRODUCT_PACKAGES += \
+    Bug2GoStub \
+    com.motorola.android.jvtcmd \
+    com.motorola.android.settings.diag_mdlog \
+    SecProtect \
+    TimeService

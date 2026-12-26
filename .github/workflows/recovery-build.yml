@@ -80,6 +80,7 @@ jobs:
 
       - name: Compilar Recovery Image
         run: |
+          set -o pipefail
           cd android/lineage
           export USE_CCACHE=0
           source build/envsetup.sh

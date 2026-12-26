@@ -62,6 +62,7 @@ jobs:
 
       - name: Sincronizar LineageOS (Con Live Logs en segundo plano)
         run: |
+          set -o pipefail
           mkdir -p /home/runner/android/lineage
           cd /home/runner/android/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
@@ -107,6 +108,7 @@ jobs:
 
       - name: Compilar LineageOS (Con Live Logs Rápido)
         run: |
+          set -o pipefail
           cd /home/runner/android/lineage
           export USE_CCACHE=1
           export CCACHE_DIR=/home/runner/.ccache
