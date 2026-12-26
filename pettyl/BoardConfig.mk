@@ -117,5 +117,12 @@ USE_XML_AUDIO_POLICY_CONF := 1
 VENDOR_SECURITY_PATCH := 2020-07-01
 DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/manifest.xml
 
+# ==========================================================
+# SELinux (QCOM legacy user-mode policy)
+# ==========================================================
+include device/qcom/sepolicy-legacy-um/sepolicy.mk
+BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
+BOARD_PLAT_PRIVATE_SEPOLICY_DIR += $(DEVICE_PATH)/sepolicy/private
+
 # Inherit Vendor
 include vendor/motorola/pettyl/BoardConfigVendor.mk
