@@ -26,6 +26,9 @@ PRODUCT_CHARACTERISTICS := default
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom
 
+PRODUCT_PACKAGES += \
+    fstab.qcom
+
 # Rootdir scripts (.sh) -> /vendor/bin y rc -> /vendor/etc/init/hw (via Android.bp)
 PRODUCT_PACKAGES += \
     apanic_annotate.sh \

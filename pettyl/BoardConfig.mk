@@ -91,6 +91,9 @@ TARGET_BOOTLOADER_BOARD_NAME := msm8937
 PRODUCT_FULL_TREBLE_OVERRIDE := true
 BOARD_VNDK_VERSION := current
 
+# Keep prebuilt Motorola vendor blobs when they collide with Soong AOSP modules
+BUILD_BROKEN_DUP_RULES := true
+
 # Legacy QCOM / display / storage flags
 TARGET_USES_GRALLOC1 := true
 TARGET_USES_HWC2 := true

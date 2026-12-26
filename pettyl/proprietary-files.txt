@@ -1367,7 +1367,7 @@ vendor/etc/ap_gain_mmul.bin
 vendor/etc/audio_ext_spkr.conf
 vendor/etc/audio_output_policy.conf
 vendor/etc/audio_policy.conf
-vendor/etc/fstab.qcom
+#vendor/etc/fstab.qcom
 vendor/etc/mkshrc
 vendor/etc/msm_irqbalance.conf
 vendor/etc/pdc.txt
