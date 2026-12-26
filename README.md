@@ -30,7 +30,7 @@ To build LineageOS 17.1 for this device, you need to set up your workspace as fo
 ## How to Build
 
 1. Initialize the LineageOS source:
-   repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+   repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
 
 2. Sync the source code:
    repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
@@ -74,7 +74,7 @@ Para compilar LineageOS 17.1 para este dispositivo, debes configurar tu espacio 
 ## Cómo Compilar
 
 1. Inicializar las fuentes de LineageOS:
-   repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+   repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
 
 2. Sincronizar el código fuente:
    repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags

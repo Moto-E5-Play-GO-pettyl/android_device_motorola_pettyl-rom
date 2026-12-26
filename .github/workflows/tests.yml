@@ -30,7 +30,7 @@ jobs:
       - name: Instalar Herramientas
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxml2-utils python3 python-is-python3
+          sudo apt-get install -y git-lfs libxml2-utils python3 python-is-python3
           mkdir -p ~/bin
           curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
           chmod a+x ~/bin/repo
@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p android/lineage
           cd android/lineage
-          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
           # Añadimos build/blueprint y prebuilts/go para que microfactory no explote
           repo sync -c -j$(nproc) --force-sync --no-tags \
             build/make \

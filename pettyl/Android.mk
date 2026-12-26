@@ -12,3 +12,7 @@ LOCAL_POST_INSTALL_CMD := \
     ln -sf /mnt/vendor/persist $(TARGET_OUT)/persist; \
     ln -sf /vendor/dsp $(TARGET_OUT)/dsp
 include $(BUILD_PHONY_PACKAGE)
+
+$(PRODUCT_OUT)/dt.img: $(LOCAL_PATH)/prebuilts/dt.img
+	@echo "Copy prebuilt dt.img"
+	$(hide) cp -f $< $@

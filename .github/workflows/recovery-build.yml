@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git gnupg gperf imagemagick lib32readline-dev \
+            git git-lfs gnupg gperf imagemagick lib32readline-dev \
             lib32z1-dev liblz4-tool libncurses5-dev libncurses5:i386 libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngcrush rsync micro schedtool \
             squashfs-tools xsltproc zip zlib1g-dev python3 python-is-python3 \
@@ -57,7 +57,7 @@ jobs:
         run: |
           mkdir -p android/lineage
           cd android/lineage
-          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+          repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
           repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags --quiet
 
       - name: Clonar Árbol de Dispositivo (pettyl)

@@ -39,6 +39,7 @@ TARGET_SCREEN_HEIGHT := 960
 TARGET_NO_KERNEL := false
 TARGET_FORCE_PREBUILT_KERNEL := true
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilts/kernel
+BOARD_KERNEL_SEPARATED_DT := true
 
 BOARD_KERNEL_BASE := 0x80000000
 BOARD_KERNEL_CMDLINE := console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom user_debug=30 msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci lpm_levels.sleep_disabled=1 earlycon=msm_hsl_uart,0x78B0000 vmalloc=400M buildvariant=user
@@ -89,6 +90,14 @@ TARGET_BOOTLOADER_BOARD_NAME := msm8937
 # ==========================================================
 PRODUCT_FULL_TREBLE_OVERRIDE := true
 BOARD_VNDK_VERSION := current
+
+# Legacy QCOM / display / storage flags
+BOARD_USES_QCOM_HARDWARE := true
+TARGET_USES_GRALLOC1 := true
+TARGET_USES_HWC2 := true
+TARGET_USES_ION := true
+TARGET_HW_DISK_ENCRYPTION := true
+TARGET_OTA_ASSERT_DEVICE := pettyl
 OVERRIDE_TARGET_FLATTEN_APEX := true
 
 # ==========================================================

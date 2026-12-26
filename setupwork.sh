@@ -53,7 +53,7 @@ info "FASE 1: Configurando el entorno de compilación..."
 
 info "Instalando dependencias del sistema con 'apt'. Se requerirá tu contraseña de sudo."
 sudo apt-get update
-sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python2 python3
+sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python2 python3
 sudo ln -sf /usr/bin/python3 /usr/bin/python
 success "Dependencias instaladas."
 
@@ -84,7 +84,7 @@ cd "${ANDROID_TOP_DIR}"
 success "Directorio creado. Ahora estamos en $(pwd)"
 
 info "Inicializando el repositorio de LineageOS 17.1 (esto puede tardar)..."
-repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1
+repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
 
 CPUS=$(nproc --all)
 info "Tienes ${CPUS} núcleos de CPU. Se usarán para la sincronización con '-j${CPUS}'."
