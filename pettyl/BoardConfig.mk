@@ -92,7 +92,6 @@ PRODUCT_FULL_TREBLE_OVERRIDE := true
 BOARD_VNDK_VERSION := current
 
 # Legacy QCOM / display / storage flags
-BOARD_USES_QCOM_HARDWARE := true
 TARGET_USES_GRALLOC1 := true
 TARGET_USES_HWC2 := true
 TARGET_USES_ION := true
