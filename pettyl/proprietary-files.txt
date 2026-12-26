@@ -1273,7 +1273,6 @@ vendor/bin/bug2go-bugreport-oem
 vendor/bin/capsense_reset
 vendor/bin/charge_only_mode
 vendor/bin/cnss_diag
-vendor/bin/cplay
 vendor/bin/diag_callback_sample
 vendor/bin/diag_dci_sample
 vendor/bin/diag_klog

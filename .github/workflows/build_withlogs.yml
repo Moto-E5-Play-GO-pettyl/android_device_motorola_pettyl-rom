@@ -144,6 +144,7 @@ jobs:
           name: Archivos-Rescatados-Pettyl
           path: |
             /home/runner/android/lineage/build_log.txt
+            /home/runner/android/lineage/out/soong/Android-*.mk
             /home/runner/android/lineage/out/target/product/pettyl/*.img
             /home/runner/android/lineage/out/target/product/pettyl/*.zip
           retention-days: 5
