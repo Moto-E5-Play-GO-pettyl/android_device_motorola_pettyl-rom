@@ -83,15 +83,13 @@ jobs:
           # Matamos el proceso en segundo plano al terminar
           kill $TAIL_PID || true
 
-      - name: Clonar y organizar repositorios de pettyl y vendor
+      - name: Organizar arboles de dispositivo y vendor desde el checkout
         run: |
           cd /home/runner/android/lineage
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
           mkdir -p device/motorola/pettyl
           mkdir -p vendor/motorola/pettyl
-          cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          cp -r /tmp/pettyl_unified/vendor_pettyl/* vendor/motorola/pettyl/
-          rm -rf /tmp/pettyl_unified
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
 
       - name: TRUCO Eliminar repo oculto para liberar espacio vital
         run: |

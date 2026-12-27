@@ -60,20 +60,13 @@ jobs:
           repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
           repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags --quiet
 
-      - name: Clonar Árbol de Dispositivo (pettyl)
+      - name: Organizar Arbol de Dispositivo (pettyl) desde el checkout
         run: |
           cd android/lineage
-          # Clonamos el repo unificado en temporal
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
-          
-          # Estructura correcta para Lineage
           mkdir -p device/motorola/pettyl
           mkdir -p vendor/motorola/pettyl
-          
-          # Mover archivos desde el repo unificado
-          cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          cp -r /tmp/pettyl_unified/vendor_pettyl/* vendor/motorola/pettyl/
-          rm -rf /tmp/pettyl_unified
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
 
       - name: Liberar espacio (.repo)
         run: rm -rf android/lineage/.repo

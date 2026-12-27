@@ -50,14 +50,12 @@ jobs:
           repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags --quiet
 
-      - name: Clonar y organizar repositorios
+      - name: Organizar repositorios desde el checkout
         run: |
           cd /home/runner/android/lineage
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
           mkdir -p device/motorola/pettyl vendor/motorola/pettyl
-          cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          cp -r /tmp/pettyl_unified/vendor_pettyl/* vendor/motorola/pettyl/
-          rm -rf /tmp/pettyl_unified
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
 
       - name: TRUCO Eliminar .repo para espacio
         run: rm -rf /home/runner/android/lineage/.repo

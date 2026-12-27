@@ -58,18 +58,13 @@ jobs:
           # --no-clone-bundle : a veces da error o es más lento en GH Actions.
           repo sync -c -j$(nproc) --force-sync --no-tags --no-clone-bundle
 
-      - name: Clonar device y vendor pettyl
+      - name: Organizar device y vendor pettyl desde el checkout
         run: |
           cd $GITHUB_WORKSPACE/android/lineage
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
-          
-          # 4. Ajustar rutas de copia (no necesitas usar ~/, usa la ruta absoluta)
           mkdir -p device/motorola/pettyl
           mkdir -p vendor/motorola/pettyl
-          
-          cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          cp -r /tmp/pettyl_unified/vendor_pettyl/* vendor/motorola/pettyl/
-          rm -rf /tmp/pettyl_unified
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
 
       - name: DEBUG Variables después del lunch
         run: |

@@ -49,24 +49,18 @@ jobs:
           repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags --quiet
 
-      - name: Clonar y organizar repositorios de pettyl y vendor
+      - name: Organizar arboles de dispositivo y vendor desde el checkout
         run: |
           cd /home/runner/android/lineage
-          # Clonamos tu repo temporalmente
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
-          
-          # Crear directorios correctos segun el estandar de Android
           mkdir -p device/motorola/pettyl
           mkdir -p vendor/motorola/pettyl
-          
-          # Copiamos el CONTENIDO de las carpetas de tu repo a las rutas finales
-          # Esto evita que quede device/motorola/pettyl/pettyl/ (error comun)
-          cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          cp -r /tmp/pettyl_unified/vendor_pettyl/* vendor/motorola/pettyl/
-          
+
+          # Usar el checkout de este repositorio (rama/commit que disparo el workflow)
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
+
           echo "Verificando estructura de archivos..."
           ls -l device/motorola/pettyl/AndroidProducts.mk
-          rm -rf /tmp/pettyl_unified
 
       - name: Restaurar Ccache
         uses: actions/cache@v4

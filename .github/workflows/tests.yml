@@ -49,20 +49,12 @@ jobs:
             vendor/lineage \
             prebuilts/go/linux-x86
 
-      - name: Preparar Árbol pettyl
+      - name: Preparar Arbol pettyl
         run: |
           cd android/lineage
           # Es vital que la ruta sea device/motorola/pettyl
           mkdir -p device/motorola/pettyl
-          git clone https://github.com/elmendezz/android_device_motorola_pettyl-rom -b lineage-17.1 /tmp/pettyl_unified
-          
-          # Copiamos el contenido. Ajustamos según la estructura de tu repo:
-          if [ -d "/tmp/pettyl_unified/pettyl" ]; then
-            cp -r /tmp/pettyl_unified/pettyl/* device/motorola/pettyl/
-          else
-            cp -r /tmp/pettyl_unified/* device/motorola/pettyl/
-          fi
-          rm -rf /tmp/pettyl_unified
+          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
 
       - name: Ejecutar Verificación
         run: |
