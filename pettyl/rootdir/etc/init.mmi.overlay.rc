@@ -33,7 +33,7 @@ service openfactory /system/bin/sh /system/etc/openfactory.sh
 	oneshot
 	disabled
 
-service capsense_reset /system/vendor/bin/capsense_reset
+service capsense_reset /vendor/bin/capsense_reset
 	class core
 	user system
 	group system

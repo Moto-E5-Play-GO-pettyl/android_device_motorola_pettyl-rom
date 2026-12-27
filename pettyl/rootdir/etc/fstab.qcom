@@ -1,9 +1,9 @@
 # <src>                                      <mnt_point>  <type>   <mnt_flags and options>                            <fs_mgr_flags>
 /dev/block/bootdevice/by-name/boot           /boot        emmc     defaults                                           defaults
 /dev/block/bootdevice/by-name/recovery       /recovery    emmc     defaults                                           defaults
-/dev/block/bootdevice/by-name/system         /system      ext4     ro,relatime,discard,barrier=1                      wait
-/dev/block/bootdevice/by-name/vendor         /vendor      ext4     ro,relatime,discard,barrier=1                      wait
-/dev/block/bootdevice/by-name/userdata       /data        f2fs     rw,discard,nosuid,nodev,noatime,nodiratime,nobarrier,inline_xattr,inline_data    wait,check,formattable,fileencryption=ice,quota
+/dev/block/platform/soc/7824900.sdhci/by-name/system /system ext4 ro,relatime,discard,barrier=1             wait,first_stage_mount
+/dev/block/platform/soc/7824900.sdhci/by-name/vendor /vendor ext4 ro,relatime,discard,barrier=1             wait,first_stage_mount
+/dev/block/bootdevice/by-name/userdata       /data        f2fs     rw,discard,nosuid,nodev,noatime,nodiratime,nobarrier,inline_xattr,inline_data    wait,check,formattable,quota,encryptable=/dev/block/bootdevice/by-name/metadata
 /dev/block/bootdevice/by-name/misc           /misc        emmc     defaults                                           defaults
 /dev/block/bootdevice/by-name/cache          /cache       ext4     rw,noatime,nosuid,nodev,barrier=1,data=ordered      wait,check,formattable
 /dev/block/bootdevice/by-name/modem          /firmware    ext4     ro,nosuid,nodev,context=u:object_r:firmware_file:s0 wait
@@ -13,9 +13,15 @@
 /devices/soc/7864900.sdhci/mmc_host* auto         auto     nosuid,nodev                                       wait,voldmanaged=sdcard1:auto,encryptable=userdata
 /devices/soc/78db000.usb/msm_hsusb_host* auto         auto     defaults                                           voldmanaged=usb:auto
 
-# Version: 3
+# Version: 4
 # Changelog:
+# - /system y /vendor usan la ruta de plataforma (/dev/block/platform/soc/7824900.sdhci/by-name/...)
+#   y los flags 'wait,first_stage_mount' para que init de primera etapa los monte y haga switch_root.
+# - /data usa 'encryptable=/dev/block/bootdevice/by-name/metadata' en lugar de 'fileencryption=ice':
+#   permite montar /data sin cifrar tras formatear los datos y no fuerza cifrado.
+# - Se requiere que la imagen raiz tenga los puntos de montaje /firmware, /dsp y /persist
+#   (creados con BOARD_ROOT_EXTRA_FOLDERS en BoardConfig.mk).
 # - Se integraron /system y /vendor basados en el dump real del dispositivo.
-# - Se añadieron flags 'discard' y 'relatime' detectados en el montaje actual.
-# - Se eliminó 'slotselect' ya que es un esquema de partición única (p55/p53).
-# - Se añadieron /boot y /recovery para permitir la generación del paquete OTA.
+# - Se anadieron flags 'discard' y 'relatime' detectados en el montaje actual.
+# - Se elimino 'slotselect' ya que es un esquema de particion unica (p55/p53).
+# - Se anadieron /boot y /recovery para permitir la generacion del paquete OTA.

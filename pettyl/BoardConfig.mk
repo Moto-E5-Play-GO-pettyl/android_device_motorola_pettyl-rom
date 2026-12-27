@@ -9,7 +9,8 @@ DEVICE_PATH := device/motorola/pettyl
 ALLOW_MISSING_DEPENDENCIES := true
 
 # ==========================================================
-# Architecture (32-bit Userspace / 64-bit Kernel Binder)
+# Architecture (32-bit Userspace / 32-bit Kernel Binder)
+# Coincide con el kernel stock: CONFIG_ANDROID_BINDER_IPC_32BIT=y
 # ==========================================================
 TARGET_ARCH := arm
 TARGET_ARCH_VARIANT := armv8-a
@@ -17,7 +18,7 @@ TARGET_CPU_ABI := armeabi-v7a
 TARGET_CPU_ABI2 := armeabi
 TARGET_CPU_VARIANT := cortex-a53
 TARGET_CPU_VARIANT_RUNTIME := cortex-a53
-TARGET_USES_64_BIT_BINDER := true
+TARGET_USES_64_BIT_BINDER := false
 
 # ==========================================================
 # Platform & Bootloader
@@ -79,8 +80,10 @@ BOARD_BUILD_SYSTEM_ROOT_IMAGE := false
 BOARD_USES_RECOVERY_AS_BOOT := false
 TARGET_NO_RECOVERY := false
 
-# CLEAN SYSTEM FIX: Evitar carpetas root en la particion system
-BOARD_ROOT_EXTRA_FOLDERS := 
+# Puntos de montaje en la raiz system-as-root (root de system.img, solo lectura):
+# sin estas carpetas fallan los montajes de modem->/firmware, dsp->/dsp y persist->/persist,
+# fs_mgr_mount_all devuelve error y no se dispara el trigger nonencrypted.
+BOARD_ROOT_EXTRA_FOLDERS := firmware dsp persist
 BOARD_ROOT_EXTRA_SYMLINKS := 
 
 # Bootloader Assertion

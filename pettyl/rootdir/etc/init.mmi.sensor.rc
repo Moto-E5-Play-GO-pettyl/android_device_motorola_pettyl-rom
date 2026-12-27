@@ -1,7 +1,7 @@
 
 # pettyl uses qcom sensor service
 
-service sensors /system/vendor/bin/sensors.qcom
+service sensors /vendor/bin/sensors.qcom
     class core
     user root
     group root
