@@ -1,29 +1,29 @@
-# Version: 1 - Corrige un OTA existente: quita compatibility.zip, re-firma con testkey y publica una release corregida
-name: Corregir OTA (compatibility.zip)
+# Version: 2 - Corrige un OTA existente: quita compatibility.zip y lineas erase (BLKDISCARD), re-firma con testkey y publica una release corregida
+name: Corregir OTA (compatibility.zip y erase/BLKDISCARD)
 
 on:
   workflow_dispatch:
     inputs:
       source_tag:
-        description: "Tag de la release original que contiene el ZIP"
+        description: "Tag de la release de origen que contiene el ZIP"
         required: true
-        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl"
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2"
       zip_name:
-        description: "Nombre del ZIP original dentro de la release"
+        description: "Nombre del ZIP de origen dentro de la release"
         required: true
-        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl.zip"
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2.zip"
       source_sha256:
-        description: "SHA-256 esperado del ZIP original (control de integridad)"
+        description: "SHA-256 esperado del ZIP de origen (control de integridad)"
         required: true
-        default: "e9691993f6e2d071570cb7dd482653edb779d26d686f121cd322fafae3b1e0cc"
+        default: "7aeab1f03e2b6987900af7069f7a890d274784b270d5170f2d8d0661bac61be3"
       target_tag:
         description: "Tag de la nueva release corregida"
         required: true
-        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2"
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v3"
       output_name:
         description: "Nombre del ZIP corregido"
         required: true
-        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2.zip"
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v3.zip"
 
 permissions:
   contents: write
@@ -67,7 +67,7 @@ jobs:
           echo "${SOURCE_SHA256}  work/${ZIP_NAME}" | sha256sum -c -
           ls -lh work
 
-      - name: Quitar compatibility.zip y re-firmar el OTA
+      - name: Quitar compatibility.zip y lineas erase (BLKDISCARD) y re-firmar el OTA
         env:
           ZIP_NAME: ${{ inputs.zip_name }}
           OUTPUT_NAME: ${{ inputs.output_name }}
@@ -77,6 +77,8 @@ jobs:
             --input "work/${ZIP_NAME}" \
             --output "work/${OUTPUT_NAME}" \
             --remove compatibility.zip \
+            --allow-missing \
+            --strip-erase \
             --key .github/keys/testkey.pk8 \
             --verify-against "work/${ZIP_NAME}"
 
@@ -92,20 +94,20 @@ jobs:
           cat SHA256SUMS
 
           cat > RELEASE_NOTES.md <<EOF
-          ## LineageOS 17.1 (Android 10) para Motorola Moto E5 Play Go (pettyl) — v2 corregida
+          ## LineageOS 17.1 (Android 10) para Motorola Moto E5 Play Go (pettyl) — v3 corregida (sin compatibility.zip ni erase/BLKDISCARD)
 
-          ROM corregida a partir de la release ${SOURCE_TAG}: se eliminó compatibility.zip del OTA y se volvió a firmar con la testkey de AOSP.
+          ROM corregida a partir de la release ${SOURCE_TAG}: se eliminó compatibility.zip (si estaba presente), se quitaron las líneas \`erase\` de system.transfer.list y vendor.transfer.list y se volvió a firmar con la testkey de AOSP.
 
-          ### Qué corrige
-          - OrangeFox R11.1/TWRP rechazaban el ZIP con "¡Error de compatibilidad con Zip Treble!" / "formato zip inválido!".
-          - El recovery ejecuta verify_package_compatibility() cuando el OTA contiene compatibility.zip; en este dispositivo (kernel 3.18 sin kernel "qualificado" para la matriz Android 10) esa verificación falla (AOSP b/114240221).
-          - Se aplicó la solución oficial de AOSP (--skip_compatibility_check): el OTA ya no contiene compatibility.zip.
-          - El resto del ZIP es idéntico byte a byte: system.new.dat.br, vendor.new.dat.br, boot.img, update-binary, updater-script, backuptool, transfer.list y metadata.
-          - La firma whole-file de SignApk fue regenerada con la misma testkey, así que el ZIP sigue siendo válido para recoveries con verificación de firma activada.
+          ### Qué corrige respecto a v2
+          - En v2, OrangeFox R11.1 ya superaba la detección Treble, pero al parchear system fallaba con \`E1001: Failed to update system image.\` / \`Updater proceso terminado con ERROR: 7\`.
+          - La primera orden de system.transfer.list era \`erase ...\`. \`block_image_update()\` ejecuta \`erase\` con \`BLKDISCARD\` forzado (\`discard_blocks(..., force=true)\`); en este dispositivo/eMMC el ioctl falla (EINVAL por rangos no alineados al erase group o no soportados) y la actualización se aborta antes de escribir \`new\` (mismo patrón que el issue conocido de LineageOS hlte).
+          - v3 elimina las líneas \`erase\` de system.transfer.list y vendor.transfer.list. Esos bloques son bloques "don't care" (no están en \`new\` ni en \`zero\` y no cuentan en total_blocks); los comandos \`new\` y \`zero\` y la cabecera quedan intactos, por lo que el progreso y la imagen escrita no cambian.
+          - system.new.dat.br, vendor.new.dat.br, boot.img, update-binary, updater-script, backuptool y metadata se conservan byte a byte; solo cambian las dos entradas transfer.list recomprimidas.
+          - La firma whole-file SignApk fue regenerada con la misma testkey, así que el ZIP sigue siendo válido para recoveries con verificación de firma activada.
 
           ### Datos
           - Corrección generada por el workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
-          - Release original: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${SOURCE_TAG}
+          - Release de origen: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${SOURCE_TAG}
           - Kernel incluido: stock de Motorola 3.18.71-perf (prebuilt original). No incluye KenKernel.
           - Firma: userdebug / test-keys.
 
@@ -115,11 +117,12 @@ jobs:
           - SHA256SUMS
 
           ### Instalación
-          1. Copia el ZIP corregido a la memoria del teléfono (borra o renombra el ZIP antiguo si lo tienes).
+          1. Copia el ZIP v3 a la memoria del teléfono (borra o renombra los ZIP anteriores si los tienes).
           2. En OrangeFox/TWRP: Wipe > Format Data si vienes de otra ROM (esto borra los datos).
           3. Instala el ZIP. Si tienes activada la verificación de firma ZIP, puede dejarse activada o desactivarse; el ZIP corregido está firmado con testkey.
           4. Reinicia. El primer arranque puede tardar varios minutos.
           5. Opcional: instala después KenKernel con su ZIP AnyKernel3.
+          6. Si aún fallara, copia \`/tmp/recovery.log\` y compártelo para revisar la causa exacta.
 
           > ROM no probada todavía en un teléfono físico. Si no arranca, restaura las particiones respaldadas.
           EOF
@@ -132,7 +135,7 @@ jobs:
           OUTPUT_NAME: ${{ inputs.output_name }}
         run: |
           set -euo pipefail
-          title="LineageOS 17.1 para pettyl — v2 corregida (sin compatibility.zip)"
+          title="LineageOS 17.1 para pettyl — v3 corregida (sin compatibility.zip ni erase/BLKDISCARD)"
           if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
             gh release upload "$TARGET_TAG" \
               "work/${OUTPUT_NAME}" work/boot.img work/SHA256SUMS --clobber
@@ -165,6 +168,7 @@ jobs:
           python3 .github/scripts/fix_ota_compat.py \
             --input "verify/${OUTPUT_NAME}" \
             --verify-only \
+            --strip-erase \
             --key .github/keys/testkey.pk8
           {
             echo '```'
@@ -189,7 +193,7 @@ jobs:
             exit 0
           fi
           {
-            printf '> **Aviso:** este ZIP contiene compatibility.zip y OrangeFox/TWRP puede rechazarlo con "Error de compatibilidad con Zip Treble". Usa la release corregida: %s/%s/releases/tag/%s\n\n---\n\n' \
+            printf '> **Aviso:** esta release no es la versión final corregida; puede fallar en OrangeFox/TWRP (compatibility.zip o error E1001 por erase/BLKDISCARD). Usa la release corregida: %s/%s/releases/tag/%s\n\n---\n\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TARGET_TAG"
             printf '%s\n' "$body"
           } > source_notes.md

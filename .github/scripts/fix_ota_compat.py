@@ -1,29 +1,45 @@
 #!/usr/bin/env python3
-"""Corrige un OTA de LineageOS para recoveries OrangeFox/TWRP antiguos.
+"""Corrige un OTA de LineageOS para recoveries OrangeFox/TWRP.
 
-Problema: los OTA con `compatibility.zip` hacen que OrangeFox/TWRP ejecute
-`verify_package_compatibility()` (VINTF/Treble). En dispositivos sin kernel
-"qualificado" o con recovery cuya sepolicy no cumple la matriz Android 10 esa
-verificacion falla con "Zip Treble compatibility error!" / "Invalid zip file
-format!" (AOSP b/114240221). La solucion oficial de AOSP es empaquetar el OTA
-con `--skip_compatibility_check`, es decir, sin `compatibility.zip`.
+Problemas corregidos:
+  1. `compatibility.zip`: hace que OrangeFox/TWRP ejecute
+     `verify_package_compatibility()` (VINTF/Treble). En dispositivos sin kernel
+     "qualificado" o con recovery cuya sepolicy no cumple la matriz Android 10
+     esa verificacion falla con "Zip Treble compatibility error!" / "Invalid zip
+     file format!" (AOSP b/114240221). La solucion oficial de AOSP es empaquetar
+     el OTA con `--skip_compatibility_check`, es decir, sin `compatibility.zip`.
+  2. Ordenes `erase` en los transfer.list: `block_image_update()` ejecuta
+     `PerformCommandErase()`, que llama a `discard_blocks(..., force=true)` y
+     por tanto a `ioctl(BLKDISCARD)`. En algunos dispositivos/eMMC (p. ej.
+     pettyl) BLKDISCARD devuelve EINVAL (rangos no alineados al erase group o
+     no soportados) y block_image_update falla con
+     "failed to execute command [erase ...]" -> E1001. Las ordenes `erase`
+     solo cubren bloques "don't care" (no incluidos en `new` ni `zero`, y no
+     contados en total_blocks), asi que quitarlas deja el OTA valido y evita
+     el BLKDISCARD.
 
 Este script:
-  1. Quita `compatibility.zip` del ZIP reescribiendolo a nivel de bytes, sin
-     recomprimir ni alterar el contenido de las demas entradas.
-  2. Conserva la firma whole-file de SignApk: reemplaza la firma RSA del
+  1. Opcionalmente quita `compatibility.zip` del ZIP reescribiendolo a nivel
+     de bytes, sin recomprimir ni alterar las demas entradas.
+  2. Opcionalmente quita las lineas `erase` de `system.transfer.list` y
+     `vendor.transfer.list`, recomprimiendo solo esas dos entradas y dejando
+     las demas byte a byte.
+  3. Conserva la firma whole-file de SignApk: reemplaza la firma RSA del
      PKCS#7 original por una nueva calculada sobre el ZIP corregido, usando la
      misma clave (testkey de AOSP) y el mismo algoritmo de digest.
-  3. Verifica integridad (CRC), lista de entradas, contenido identico de cada
-     entrada conservada, offset de `META-INF/com/android/metadata` declarado en
-     `ota-property-files`, y la firma whole-file resultante.
+  4. Verifica integridad (CRC), lista de entradas, contenido identico de cada
+     entrada conservada, validez de los transfer.list, offset de
+     `META-INF/com/android/metadata` declarado en `ota-property-files`, y la
+     firma whole-file resultante.
 
 Modos:
   Edicion:
     fix_ota_compat.py --input ORIGEN.zip --output SALIDA.zip \
-        --remove compatibility.zip --key testkey.pk8
+        --remove compatibility.zip --allow-missing --strip-erase \
+        --key testkey.pk8
   Solo verificacion (para CI):
-    fix_ota_compat.py --input ROM.zip --verify-only --key testkey.pk8
+    fix_ota_compat.py --input ROM.zip --verify-only --strip-erase \
+        --key testkey.pk8
 
 Solo usa la biblioteca estandar de Python 3.
 """
@@ -34,6 +50,7 @@ import pathlib
 import struct
 import sys
 import zipfile
+import zlib
 
 EOCD_SIG = b"PK\x05\x06"
 CD_SIG = b"PK\x01\x02"
@@ -41,6 +58,8 @@ LFH_SIG = b"PK\x03\x04"
 SIGN_PREFIX = b"signed by SignApk\x00"
 COMPAT_ENTRY_DEFAULT = "compatibility.zip"
 METADATA_ENTRY = "META-INF/com/android/metadata"
+TRANSFER_LISTS = ("system.transfer.list", "vendor.transfer.list")
+RANGE_COMMANDS = ("new", "zero", "erase")
 DIGEST_INFO = {
     "sha256": bytes.fromhex("3031300d060960864801650304020105000420"),
     "sha1": bytes.fromhex("3021300906052b0e03021a05000414"),
@@ -118,29 +137,207 @@ def parse_zip(data: bytes):
     return entries, ordered, data[pos + 22:pos + 22 + comment_len]
 
 
-def build_unsigned_without(src: bytes, entries, ordered, remove_name: str) -> bytes:
+def build_unsigned(src: bytes, entries, ordered, remove_name: str = None,
+                   replacements: dict = None) -> bytes:
+    """Reconstruye la parte sin comentario del ZIP.
+
+    Las entradas no modificadas se copian tal cual (cabecera local, datos
+    comprimidos y descriptor). Las entradas en `replacements` se recomprimen
+    con su mismo metodo; `remove_name`, si se indica, debe existir y se omite.
+    """
+    replacements = replacements or {}
+    if remove_name is not None and remove_name not in {e["name"] for e in ordered}:
+        raise ValueError(f"No se encontro la entrada {remove_name}")
+    unknown = set(replacements) - {e["name"] for e in ordered}
+    if unknown:
+        raise ValueError(f"Entradas a reemplazar inexistentes: {sorted(unknown)}")
+
     keep = [e for e in ordered if e["name"] != remove_name]
-    if len(keep) != len(ordered) - 1:
+    if remove_name is not None and len(keep) != len(ordered) - 1:
         raise ValueError(f"No se encontro la entrada {remove_name}")
 
     out = bytearray()
     new_offsets = {}
+    replaced_meta = {}
     for e in keep:
-        new_offsets[e["name"]] = len(out)
-        out += src[e["segment_start"]:e["segment_end"]]
+        name = e["name"]
+        new_offsets[name] = len(out)
+        if name not in replacements:
+            out += src[e["segment_start"]:e["segment_end"]]
+            continue
+
+        start = e["lfh_offset"]
+        fn_len, ex_len = struct.unpack_from("<HH", src, start + 26)
+        prefix = bytearray(src[start:start + 30 + fn_len + ex_len])
+        flags, method = struct.unpack_from("<HH", prefix, 6)
+        new_data = replacements[name]
+        if method == 0:
+            payload = new_data
+        elif method == 8:
+            compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+            payload = compressor.compress(new_data) + compressor.flush()
+        else:
+            raise ValueError(f"Metodo de compresion no soportado en {name}: {method}")
+        # Sin data descriptor: CRC y tamanos van en la cabecera local.
+        flags &= ~0x0008
+        crc = zlib.crc32(new_data) & 0xFFFFFFFF
+        struct.pack_into("<HH", prefix, 6, flags, method)
+        struct.pack_into("<III", prefix, 14, crc, len(payload), len(new_data))
+        out += prefix
+        out += payload
+        replaced_meta[name] = {
+            "flags": flags, "method": method, "crc": crc,
+            "csize": len(payload), "usize": len(new_data),
+        }
 
     cd_start = len(out)
+    kept_count = 0
     for e in entries:
-        if e["name"] == remove_name:
+        name = e["name"]
+        if name == remove_name:
             continue
         rec = bytearray(e["cd_raw"])
-        struct.pack_into("<I", rec, 42, new_offsets[e["name"]])
+        struct.pack_into("<I", rec, 42, new_offsets[name])
+        if name in replaced_meta:
+            meta = replaced_meta[name]
+            struct.pack_into("<HH", rec, 8, meta["flags"], meta["method"])
+            struct.pack_into("<III", rec, 16, meta["crc"],
+                             meta["csize"], meta["usize"])
         out += rec
+        kept_count += 1
 
-    n = len(entries) - 1
-    out += struct.pack("<4sHHHHIIH", EOCD_SIG, 0, 0, n, n,
+    out += struct.pack("<4sHHHHIIH", EOCD_SIG, 0, 0, kept_count, kept_count,
                        len(out) - cd_start, cd_start, 0)
     return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Validacion/correccion de transfer.list
+# ---------------------------------------------------------------------------
+def parse_transfer_list(raw: bytes, label: str) -> dict:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{label}: no es UTF-8 valido ({exc})")
+    lines = text.splitlines()
+    if len(lines) < 4:
+        raise ValueError(f"{label}: faltan las 4 lineas de cabecera")
+    try:
+        header = [int(lines[i]) for i in range(4)]
+    except ValueError:
+        raise ValueError(f"{label}: cabecera no numerica")
+    version, total_blocks, stash_max, stash_base = header
+    if version != 4:
+        raise ValueError(f"{label}: version de blockimg no soportada: {version}")
+    if total_blocks < 0 or stash_max < 0 or stash_base < 0:
+        raise ValueError(f"{label}: valores negativos en la cabecera")
+
+    commands = []
+    written = 0
+    intervals = []
+    for lineno, line in enumerate(lines[4:], 5):
+        parts = line.split()
+        if len(parts) != 2:
+            raise ValueError(f"{label}:{lineno}: linea con formato invalido")
+        cmd, arg = parts
+        if cmd not in RANGE_COMMANDS:
+            raise ValueError(f"{label}:{lineno}: comando no soportado: {cmd}")
+        try:
+            vals = [int(x) for x in arg.split(",")]
+        except ValueError:
+            raise ValueError(f"{label}:{lineno}: rangos no numericos")
+        if not vals or vals[0] != len(vals) - 1 or vals[0] == 0 or vals[0] % 2:
+            raise ValueError(f"{label}:{lineno}: RangeSet invalido")
+        ranges = []
+        for i in range(1, len(vals), 2):
+            a, b = vals[i], vals[i + 1]
+            if a < 0 or b <= a:
+                raise ValueError(f"{label}:{lineno}: rango invalido [{a},{b})")
+            ranges.append((a, b))
+            intervals.append((a, b, cmd, lineno))
+        blocks = sum(b - a for a, b in ranges)
+        if cmd in ("new", "zero"):
+            written += blocks
+        commands.append({
+            "lineno": lineno, "cmd": cmd, "ranges": ranges,
+            "blocks": blocks, "raw": line,
+        })
+
+    if written != total_blocks:
+        raise ValueError(
+            f"{label}: total_blocks={total_blocks} != bloques new+zero={written}")
+
+    intervals.sort()
+    prev_end = -1
+    for a, b, cmd, lineno in intervals:
+        if a < prev_end:
+            raise ValueError(
+                f"{label}:{lineno}: rangos solapados (empieza en {a}, anterior termina en {prev_end})")
+        prev_end = b
+
+    return {
+        "header": header, "commands": commands, "written": written,
+        "max_block": prev_end,
+        "has_erase": any(c["cmd"] == "erase" for c in commands),
+    }
+
+
+def strip_erase_from_transfer_list(raw: bytes, label: str) -> bytes:
+    parsed = parse_transfer_list(raw, label)
+    if not parsed["has_erase"]:
+        return raw
+    lines = raw.decode("utf-8").splitlines()
+    filtered = []
+    for idx, line in enumerate(lines):
+        if idx >= 4 and line.split()[:1] == ["erase"]:
+            continue
+        filtered.append(line)
+    trailing_newline = raw.endswith(b"\n")
+    new_text = "\n".join(filtered) + ("\n" if trailing_newline else "")
+    new_raw = new_text.encode("utf-8")
+
+    new_parsed = parse_transfer_list(new_raw, f"{label} corregido")
+    if new_parsed["has_erase"]:
+        raise ValueError(f"{label}: aun quedan lineas erase tras la correccion")
+    old_keep = [c["raw"] for c in parsed["commands"] if c["cmd"] != "erase"]
+    new_keep = [c["raw"] for c in new_parsed["commands"]]
+    if old_keep != new_keep:
+        raise ValueError(f"{label}: las lineas new/zero cambiaron durante la correccion")
+    if new_parsed["header"] != parsed["header"]:
+        raise ValueError(f"{label}: la cabecera cambio durante la correccion")
+    return new_raw
+
+
+def build_transfer_list_replacements(zf: zipfile.ZipFile) -> dict:
+    names = set(zf.namelist())
+    replacements = {}
+    for name in TRANSFER_LISTS:
+        if name not in names:
+            raise ValueError(f"El ZIP no contiene {name}")
+        raw = zf.read(name)
+        fixed = strip_erase_from_transfer_list(raw, name)
+        if fixed != raw:
+            parsed = parse_transfer_list(raw, name)
+            erase_blocks = sum(c["blocks"] for c in parsed["commands"]
+                               if c["cmd"] == "erase")
+            info(f"{name}: se quitaran {erase_blocks:,} bloques erase "
+                 f"({erase_blocks * 4096:,} bytes)")
+            replacements[name] = fixed
+    return replacements
+
+
+def validate_zip_transfer_lists(zf: zipfile.ZipFile,
+                                require_no_erase: bool = False):
+    names = set(zf.namelist())
+    for name in TRANSFER_LISTS:
+        if name not in names:
+            raise ValueError(f"El ZIP no contiene {name}")
+        parsed = parse_transfer_list(zf.read(name), name)
+        if require_no_erase and parsed["has_erase"]:
+            raise ValueError(f"{name} todavia contiene lineas erase")
+        info(f"{name} OK: {len(parsed['commands'])} comandos, "
+             f"new+zero={parsed['written']} bloques, erase="
+             f"{'si' if parsed['has_erase'] else 'no'}")
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +546,8 @@ def check_metadata(raw: bytes, zf: zipfile.ZipFile) -> int:
     return off
 
 
-def check_zip_functional(path: pathlib.Path, key_path: pathlib.Path = None):
+def check_zip_functional(path: pathlib.Path, key_path: pathlib.Path = None,
+                         require_no_erase: bool = False):
     data = path.read_bytes()
     with zipfile.ZipFile(path) as zf:
         bad = zf.testzip()
@@ -361,6 +559,7 @@ def check_zip_functional(path: pathlib.Path, key_path: pathlib.Path = None):
                 "El OTA todavia contiene compatibility.zip; OrangeFox/TWRP puede rechazarlo")
         raw = data
         check_metadata(raw, zf)
+        validate_zip_transfer_lists(zf, require_no_erase=require_no_erase)
         info(f"ZIP OK: {len(names)} entradas, {len(data):,} bytes")
     if key_path is not None:
         n, e, _d = parse_pkcs8_rsa(key_path)
@@ -381,19 +580,35 @@ def cmd_edit(args):
     src = src_path.read_bytes()
     entries, ordered, comment = parse_zip(src)
     names = [e["name"] for e in entries]
+    remove_name = args.remove if args.remove else None
+    remove_present = remove_name is not None and remove_name in names
 
-    if args.remove not in names:
-        if not args.allow_missing:
-            raise SystemExit(
-                f"ERROR: {src_path} no contiene {args.remove}; use --allow-missing si desea solo verificar")
-        info(f"{args.remove} no esta presente; se copia el ZIP sin cambios")
+    if remove_name is not None and not remove_present and not args.allow_missing:
+        raise SystemExit(
+            f"ERROR: {src_path} no contiene {remove_name}; use --allow-missing si desea continuar")
+
+    replacements = {}
+    if args.strip_erase:
+        with zipfile.ZipFile(src_path) as zf:
+            replacements = build_transfer_list_replacements(zf)
+
+    if not remove_present and not replacements:
+        info("No hay cambios que aplicar; se copia el ZIP sin cambios")
         out = src
         if key_path is not None:
             n, e, _d = parse_pkcs8_rsa(key_path)
             verify_signature(src, n, e, (n.bit_length() + 7) // 8)
     else:
-        info(f"Quitando {args.remove} ({next(e for e in entries if e['name'] == args.remove)['usize']} bytes) de {len(entries)} entradas")
-        unsigned = build_unsigned_without(src, entries, ordered, args.remove)
+        if remove_present:
+            usize = next(e for e in entries if e["name"] == remove_name)["usize"]
+            info(f"Quitando {remove_name} ({usize} bytes) de {len(entries)} entradas")
+        if replacements:
+            info(f"Entradas a reemplazar: {', '.join(sorted(replacements))}")
+        unsigned = build_unsigned(
+            src, entries, ordered,
+            remove_name=remove_name if remove_present else None,
+            replacements=replacements,
+        )
         if args.strip_signature:
             out = unsigned
         else:
@@ -430,15 +645,24 @@ def cmd_edit(args):
         tmp.write_bytes(out)
         if args.verify_against:
             ref_path = pathlib.Path(args.verify_against)
+            removed = remove_name if remove_present else None
             with zipfile.ZipFile(ref_path) as zo, zipfile.ZipFile(tmp) as zn:
-                expected = [n for n in zo.namelist() if n != args.remove]
+                expected = [n for n in zo.namelist() if n != removed]
                 if zn.namelist() != expected:
                     raise ValueError("La lista de entradas de salida no coincide con la esperada")
+                unchanged = 0
                 for n in expected:
-                    if sha256_entry(zo, n) != sha256_entry(zn, n):
-                        raise ValueError(f"El contenido de {n} cambio tras la correccion")
-                info(f"Contenido identico al original en las {len(expected)} entradas conservadas")
-        check_zip_functional(tmp, key_path if key_path is not None else None)
+                    if n in replacements:
+                        if zn.read(n) != replacements[n]:
+                            raise ValueError(f"{n} no coincide con la version corregida esperada")
+                    else:
+                        if sha256_entry(zo, n) != sha256_entry(zn, n):
+                            raise ValueError(f"El contenido de {n} cambio tras la correccion")
+                        unchanged += 1
+                info(f"Contenido identico al original en las {unchanged} entradas conservadas; "
+                     f"{len(replacements)} entradas modificadas de forma controlada")
+        check_zip_functional(tmp, key_path if key_path is not None else None,
+                             require_no_erase=args.strip_erase)
         os.replace(tmp, dst_path)
     except BaseException:
         try:
@@ -452,12 +676,13 @@ def cmd_edit(args):
 
 def cmd_verify(args):
     check_zip_functional(pathlib.Path(args.input),
-                         pathlib.Path(args.key) if args.key else None)
+                         pathlib.Path(args.key) if args.key else None,
+                         require_no_erase=args.strip_erase)
     info("VERIFICACION OK")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Quita compatibility.zip de un OTA y lo re-firma (SignApk/testkey)")
+    ap = argparse.ArgumentParser(description="Quita compatibility.zip y/o lineas erase de un OTA y lo re-firma (SignApk/testkey)")
     ap.add_argument("--input", required=True, type=pathlib.Path)
     ap.add_argument("--output", type=pathlib.Path)
     ap.add_argument("--remove", default=COMPAT_ENTRY_DEFAULT)
@@ -466,10 +691,12 @@ def main():
                     help="Deja el ZIP sin firma whole-file")
     ap.add_argument("--allow-missing", action="store_true",
                     help="Si la entrada a quitar no existe, continuar sin error")
+    ap.add_argument("--strip-erase", action="store_true",
+                    help="Quita las lineas erase de system/vendor.transfer.list y exige que no queden en la verificacion")
     ap.add_argument("--verify-against", type=pathlib.Path,
                     help="ZIP original para comparar entrada por entrada")
     ap.add_argument("--verify-only", action="store_true",
-                    help="Solo verifica el ZIP (sin compatibility.zip, CRC, metadata y firma)")
+                    help="Solo verifica el ZIP (sin compatibility.zip, CRC, metadata, transfer.list y firma)")
     args = ap.parse_args()
     if args.verify_only:
         cmd_verify(args)
@@ -483,6 +710,6 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, zipfile.BadZipFile, OSError, struct.error, IndexError,
-            UnicodeDecodeError) as exc:
+            UnicodeDecodeError, zlib.error) as exc:
         print(f"[fix-ota] ERROR: {exc}", file=sys.stderr)
         sys.exit(1)

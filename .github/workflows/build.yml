@@ -1,4 +1,4 @@
-# Version: 14 - Como v13, pero el OTA se empaqueta sin compatibility.zip (--skip_compatibility_check) y se verifica antes de publicar
+# Version: 15 - Como v14, pero ademas quita las ordenes erase (BLKDISCARD) de system/vendor.transfer.list y verifica que no queden antes de publicar
 name: Build LineageOS 17.1 for pettyl
 
 on:
@@ -168,7 +168,7 @@ jobs:
           fi
           exit "$BUILD_STATUS"
 
-      - name: Verificar OTA sin compatibility.zip (y corregir si hiciera falta)
+      - name: Verificar OTA sin compatibility.zip ni ordenes erase (y corregir si hiciera falta)
         if: success()
         run: |
           set -euo pipefail
@@ -180,21 +180,37 @@ jobs:
             exit 1
           fi
           list=$(mktemp)
-          trap 'rm -f "$list"' EXIT
+          transfer_tmp=$(mktemp)
+          trap 'rm -f "$list" "$transfer_tmp"' EXIT
           for z in "${zips[@]}"; do
             unzip -Z1 "$z" > "$list"
+            needs_fix=0
             if grep -qx 'compatibility.zip' "$list"; then
-              echo "compatibility.zip presente en $z; corrigiendo y re-firmando..."
+              echo "compatibility.zip presente en $z"
+              needs_fix=1
+            fi
+            if unzip -p "$z" system.transfer.list vendor.transfer.list > "$transfer_tmp" 2>/dev/null; then
+              if grep -q '^erase ' "$transfer_tmp"; then
+                echo "Ordenes erase (BLKDISCARD) presentes en $z"
+                needs_fix=1
+              fi
+            fi
+            if [ "$needs_fix" -eq 1 ]; then
+              echo "Corrigiendo y re-firmando $z..."
               python3 "$GITHUB_WORKSPACE/.github/scripts/fix_ota_compat.py" \
                 --input "$z" \
                 --output "${z}.fixed" \
                 --remove compatibility.zip \
-                --key "$GITHUB_WORKSPACE/.github/keys/testkey.pk8"
+                --allow-missing \
+                --strip-erase \
+                --key "$GITHUB_WORKSPACE/.github/keys/testkey.pk8" \
+                --verify-against "$z"
               mv "${z}.fixed" "$z"
             fi
             python3 "$GITHUB_WORKSPACE/.github/scripts/fix_ota_compat.py" \
               --input "$z" \
               --verify-only \
+              --strip-erase \
               --key "$GITHUB_WORKSPACE/.github/keys/testkey.pk8"
           done
 
@@ -239,12 +255,12 @@ jobs:
           - **Ejecución de origen:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           - **Commit:** ${GITHUB_SHA}
           - **Kernel incluido:** stock de Motorola 3.18.71-perf (prebuilt original del dispositivo). No incluye KenKernel.
-          - **Recovery:** OTA empaquetado sin compatibility.zip (--skip_compatibility_check); compatible con OrangeFox R11.1/TWRP sin el error de compatibilidad Treble.
+          - **Recovery:** OTA empaquetado sin compatibility.zip (--skip_compatibility_check) y con las ordenes erase (BLKDISCARD) quitadas de system/vendor.transfer.list; compatible con OrangeFox R11.1/TWRP sin el error de compatibilidad Treble ni el E1001 por BLKDISCARD.
           - **Firma:** userdebug / test-keys (OTA de tipo bloque).
 
           ## Instalación
           1. Haz copia de seguridad y ten el firmware stock a mano.
-          2. Requiere bootloader desbloqueado y un recovery personalizado (OrangeFox/TWRP). Si el recovery verifica firmas, desactívala (test-keys).
+          2. Requiere bootloader desbloqueado y un recovery personalizado (OrangeFox/TWRP). El ZIP está firmado con testkey; si el recovery verifica firmas, puede dejarse activada o desactivarse.
           3. Si vienes de otra ROM, formatea data.
           4. Flashea el ZIP y reinicia; el primer arranque puede tardar varios minutos. No incluye GApps.
           5. Opcionalmente, flashea después el ZIP de KenKernel: https://github.com/Ken-perez/KenKernel/releases
