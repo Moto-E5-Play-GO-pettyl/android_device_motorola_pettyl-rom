@@ -1,8 +1,13 @@
-# Version: 11 - Corregido: Estructura de carpetas pettyl
+# Version: 12 - Compilacion estable en runners de 150 GB: sin ccache, sin .repo y con monitor de disco/tiempo
 name: Build LineageOS 17.1 for pettyl
 
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
 
 jobs:
   build:
@@ -29,11 +34,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python2 python3
           sudo ln -sf /usr/bin/python3 /usr/bin/python
-          
+          df -h
+          free -h
+          nproc
+
       - name: Instalar repo
         run: |
           mkdir -p /home/runner/bin
-          curl https://storage.googleapis.com/git-repo-downloads/repo > /home/runner/bin/repo
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > /home/runner/bin/repo
           chmod a+x /home/runner/bin/repo
           sudo cp /home/runner/bin/repo /usr/local/bin/repo
 
@@ -44,77 +52,147 @@ jobs:
 
       - name: Sincronizar LineageOS
         run: |
+          set -euo pipefail
           mkdir -p /home/runner/android/lineage
           cd /home/runner/android/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --git-lfs
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags --quiet
+          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags --quiet
+          df -h
 
-      - name: Organizar arboles de dispositivo y vendor desde el checkout
+      - name: Organizar arboles de dispositivo y vendor y liberar .repo
         run: |
+          set -euo pipefail
           cd /home/runner/android/lineage
           mkdir -p device/motorola/pettyl
           mkdir -p vendor/motorola/pettyl
 
           # Usar el checkout de este repositorio (rama/commit que disparo el workflow)
-          cp -r "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
-          cp -r "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
+          cp -a "$GITHUB_WORKSPACE/pettyl/." device/motorola/pettyl/
+          cp -a "$GITHUB_WORKSPACE/vendor_pettyl/." vendor/motorola/pettyl/
 
           echo "Verificando estructura de archivos..."
           ls -l device/motorola/pettyl/AndroidProducts.mk
 
-      - name: Restaurar Ccache
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.ccache
-          key: ccache-pettyl-${{ github.sha }}
-          restore-keys: ccache-pettyl-
+          # El checkout de .repo ya no hace falta para compilar y ocupa decenas de GB
+          du -sh .repo 2>/dev/null || true
+          rm -rf .repo
+          echo "Espacio tras liberar .repo:"
+          df -h
+          du -sh . 2>/dev/null || true
 
       - name: Compilar LineageOS
         run: |
           set -o pipefail
           cd /home/runner/android/lineage
-          export USE_CCACHE=1
-          export CCACHE_DIR=/home/runner/.ccache
-          export CCACHE_EXEC=/usr/bin/ccache
-          ccache -M 10G
-          ccache -o compression=true
-          ccache -z
-          
+
+          # Los runners son efimeros: el ccache de 10 GB solo restaba espacio libre
+          unset USE_CCACHE || true
+          export CCACHE_DISABLE=1
+
           # Cargar entorno
           source build/envsetup.sh
-          
-          # Intentar lunch (Si esto falla, el log dira por que)
-          lunch lineage_pettyl-userdebug
-          
-          # Compilar
-          mka bacon -j$(nproc --all) 2>&1 | tee build_log.txt
-          
-          echo "=== CCACHE STATS ==="
-          ccache -s
 
-      - name: Rescatar Logs e Imágenes (Siempre se ejecuta)
+          # Seleccionar dispositivo
+          lunch lineage_pettyl-userdebug
+
+          BUILD_START=$(date +%s)
+          MAX_BUILD_SECONDS=18600   # 5 h 10 min: deja margen para rescatar y subir artefactos
+          MIN_FREE_MB=4096          # abortar antes de que el runner muera por disco lleno
+
+          (
+            set +e
+            while true; do
+              sleep 20
+              avail_mb=$(df --output=avail -BM / | tail -n 1 | tr -dc '0-9')
+              elapsed=$(( $(date +%s) - BUILD_START ))
+              if [ -z "$avail_mb" ]; then avail_mb=999999; fi
+              if [ "$avail_mb" -lt "$MIN_FREE_MB" ] || [ "$elapsed" -ge "$MAX_BUILD_SECONDS" ]; then
+                {
+                  echo ""
+                  echo "================ MONITOR: ABORTANDO COMPILACION ================"
+                  echo "Tiempo transcurrido: ${elapsed}s; espacio libre: ${avail_mb} MB"
+                  if [ "$avail_mb" -lt "$MIN_FREE_MB" ]; then
+                    echo "Causa: menos de ${MIN_FREE_MB} MB libres en /"
+                  else
+                    echo "Causa: limite de tiempo de compilacion (${MAX_BUILD_SECONDS}s)"
+                  fi
+                  echo "================================================================"
+                } >> build_log.txt
+                pkill -TERM -x ninja || true
+                pkill -TERM -f 'soong_ui.bash' || true
+                pkill -TERM -f 'prebuilts/' || true
+                sleep 10
+                pkill -KILL -x ninja || true
+                pkill -KILL -f 'soong_ui.bash' || true
+                pkill -KILL -f 'prebuilts/' || true
+                break
+              fi
+            done
+          ) &
+          MONITOR_PID=$!
+
+          set +e
+          mka bacon -j"$(nproc --all)" 2>&1 | tee build_log.txt
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
+
+          kill "$MONITOR_PID" 2>/dev/null || true
+          wait "$MONITOR_PID" 2>/dev/null || true
+
+          echo "=== ESTADO DE LA COMPILACION: ${BUILD_STATUS} ==="
+          df -h
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "=== Ultimas 80 lineas de build_log.txt ==="
+            tail -n 80 build_log.txt || true
+          fi
+          exit "$BUILD_STATUS"
+
+      - name: Rescatar log (Siempre se ejecuta)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pettyl-Build-Log
+          path: /home/runner/android/lineage/build_log.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Rescatar imagenes (Siempre se ejecuta)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Pettyl-Build-Output
           path: |
-            /home/runner/android/lineage/build_log.txt
             /home/runner/android/lineage/out/target/product/pettyl/*.img
             /home/runner/android/lineage/out/target/product/pettyl/*.zip
-          retention-days: 3
+          retention-days: 7
+          if-no-files-found: warn
+          compression-level: 1
 
       - name: Crear Issue si falla
         if: failure()
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cd /home/runner/android/lineage
           if [ -f build_log.txt ]; then
-            tail -n 100 build_log.txt > error_snippet.txt
+            tail -n 120 build_log.txt > error_snippet.txt
           else
-            echo "No se generó build_log.txt. Error previo a la compilación." > error_snippet.txt
+            echo "No se genero build_log.txt. Error previo a la compilacion." > error_snippet.txt
           fi
-          
+
+          {
+            echo "La compilacion de LineageOS 17.1 para pettyl fallo."
+            echo ""
+            echo "- Ejecucion: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo ""
+            echo "### Ultimas lineas del log"
+            echo '```text'
+            cat error_snippet.txt
+            echo '```'
+          } > issue_body.md
+
           gh issue create \
-            --title "Fallo en Build: pettyl ($(date +'%d-%m %H:%M'))" \
-            --body "Revisa el log adjunto en los artefactos. Resumen del error: $(cat error_snippet.txt)"
+            --title "Fallo en Build: pettyl ($(date +'%d-%m %H:%M UTC'))" \
+            --body-file issue_body.md
