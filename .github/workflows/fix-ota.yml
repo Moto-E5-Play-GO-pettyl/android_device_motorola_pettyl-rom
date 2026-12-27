@@ -1,0 +1,196 @@
+# Version: 1 - Corrige un OTA existente: quita compatibility.zip, re-firma con testkey y publica una release corregida
+name: Corregir OTA (compatibility.zip)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Tag de la release original que contiene el ZIP"
+        required: true
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl"
+      zip_name:
+        description: "Nombre del ZIP original dentro de la release"
+        required: true
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl.zip"
+      source_sha256:
+        description: "SHA-256 esperado del ZIP original (control de integridad)"
+        required: true
+        default: "e9691993f6e2d071570cb7dd482653edb779d26d686f121cd322fafae3b1e0cc"
+      target_tag:
+        description: "Tag de la nueva release corregida"
+        required: true
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2"
+      output_name:
+        description: "Nombre del ZIP corregido"
+        required: true
+        default: "lineage-17.1-20261227-UNOFFICIAL-pettyl-v2.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  fix-ota:
+    name: Corregir OTA y publicar release
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Verificar script y clave de firma
+        run: |
+          set -euo pipefail
+          python3 --version
+          python3 -m py_compile .github/scripts/fix_ota_compat.py
+          echo "495675d32e89a149d5abe191f4e9c0e218b9068714e9b53a7c91e164a0741a23  .github/keys/testkey.pk8" | sha256sum -c -
+
+      - name: Descargar release de origen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          ZIP_NAME: ${{ inputs.zip_name }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ "$SOURCE_TAG" = "$TARGET_TAG" ]; then
+            echo "ERROR: target_tag debe ser distinto de source_tag"
+            exit 1
+          fi
+          rm -rf work
+          mkdir -p work
+          gh release download "$SOURCE_TAG" \
+            --pattern "$ZIP_NAME" \
+            --pattern "boot.img" \
+            --dir work
+          echo "${SOURCE_SHA256}  work/${ZIP_NAME}" | sha256sum -c -
+          ls -lh work
+
+      - name: Quitar compatibility.zip y re-firmar el OTA
+        env:
+          ZIP_NAME: ${{ inputs.zip_name }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/fix_ota_compat.py \
+            --input "work/${ZIP_NAME}" \
+            --output "work/${OUTPUT_NAME}" \
+            --remove compatibility.zip \
+            --key .github/keys/testkey.pk8 \
+            --verify-against "work/${ZIP_NAME}"
+
+      - name: Generar SHA256SUMS y notas de la release
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          cd work
+          sha256sum "${OUTPUT_NAME}" boot.img > SHA256SUMS
+          cat SHA256SUMS
+
+          cat > RELEASE_NOTES.md <<EOF
+          ## LineageOS 17.1 (Android 10) para Motorola Moto E5 Play Go (pettyl) — v2 corregida
+
+          ROM corregida a partir de la release ${SOURCE_TAG}: se eliminó compatibility.zip del OTA y se volvió a firmar con la testkey de AOSP.
+
+          ### Qué corrige
+          - OrangeFox R11.1/TWRP rechazaban el ZIP con "¡Error de compatibilidad con Zip Treble!" / "formato zip inválido!".
+          - El recovery ejecuta verify_package_compatibility() cuando el OTA contiene compatibility.zip; en este dispositivo (kernel 3.18 sin kernel "qualificado" para la matriz Android 10) esa verificación falla (AOSP b/114240221).
+          - Se aplicó la solución oficial de AOSP (--skip_compatibility_check): el OTA ya no contiene compatibility.zip.
+          - El resto del ZIP es idéntico byte a byte: system.new.dat.br, vendor.new.dat.br, boot.img, update-binary, updater-script, backuptool, transfer.list y metadata.
+          - La firma whole-file de SignApk fue regenerada con la misma testkey, así que el ZIP sigue siendo válido para recoveries con verificación de firma activada.
+
+          ### Datos
+          - Corrección generada por el workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - Release original: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${SOURCE_TAG}
+          - Kernel incluido: stock de Motorola 3.18.71-perf (prebuilt original). No incluye KenKernel.
+          - Firma: userdebug / test-keys.
+
+          ### Assets
+          - ${OUTPUT_NAME}
+          - boot.img
+          - SHA256SUMS
+
+          ### Instalación
+          1. Copia el ZIP corregido a la memoria del teléfono (borra o renombra el ZIP antiguo si lo tienes).
+          2. En OrangeFox/TWRP: Wipe > Format Data si vienes de otra ROM (esto borra los datos).
+          3. Instala el ZIP. Si tienes activada la verificación de firma ZIP, puede dejarse activada o desactivarse; el ZIP corregido está firmado con testkey.
+          4. Reinicia. El primer arranque puede tardar varios minutos.
+          5. Opcional: instala después KenKernel con su ZIP AnyKernel3.
+
+          > ROM no probada todavía en un teléfono físico. Si no arranca, restaura las particiones respaldadas.
+          EOF
+
+      - name: Publicar release corregida
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          title="LineageOS 17.1 para pettyl — v2 corregida (sin compatibility.zip)"
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" \
+              "work/${OUTPUT_NAME}" work/boot.img work/SHA256SUMS --clobber
+            gh release edit "$TARGET_TAG" --title "$title" --notes-file work/RELEASE_NOTES.md
+          else
+            gh release create "$TARGET_TAG" \
+              "work/${OUTPUT_NAME}" work/boot.img work/SHA256SUMS \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes-file work/RELEASE_NOTES.md
+          fi
+
+      - name: Verificar la release publicada
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          OUTPUT_NAME: ${{ inputs.output_name }}
+        run: |
+          set -euo pipefail
+          rm -rf verify
+          mkdir -p verify
+          gh release download "$TARGET_TAG" \
+            --pattern "$OUTPUT_NAME" \
+            --pattern "boot.img" \
+            --pattern "SHA256SUMS" \
+            --dir verify
+          (cd verify && sha256sum -c SHA256SUMS)
+          cmp "work/${OUTPUT_NAME}" "verify/${OUTPUT_NAME}"
+          python3 .github/scripts/fix_ota_compat.py \
+            --input "verify/${OUTPUT_NAME}" \
+            --verify-only \
+            --key .github/keys/testkey.pk8
+          {
+            echo '```'
+            cat verify/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Avisar en la release de origen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$SOURCE_TAG" = "$TARGET_TAG" ]; then
+            exit 0
+          fi
+          body=$(gh release view "$SOURCE_TAG" --json body -q .body)
+          if grep -Fq -- "releases/tag/${TARGET_TAG}" <<< "$body"; then
+            echo "La release de origen ya apunta a ${TARGET_TAG}"
+            exit 0
+          fi
+          {
+            printf '> **Aviso:** este ZIP contiene compatibility.zip y OrangeFox/TWRP puede rechazarlo con "Error de compatibilidad con Zip Treble". Usa la release corregida: %s/%s/releases/tag/%s\n\n---\n\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TARGET_TAG"
+            printf '%s\n' "$body"
+          } > source_notes.md
+          gh release edit "$SOURCE_TAG" --notes-file source_notes.md

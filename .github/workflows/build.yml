@@ -1,4 +1,4 @@
-# Version: 13 - Compilacion estable (sin ccache/.repo, monitor de disco/tiempo) y publicacion automatica de la ROM en una GitHub Release
+# Version: 14 - Como v13, pero el OTA se empaqueta sin compatibility.zip (--skip_compatibility_check) y se verifica antes de publicar
 name: Build LineageOS 17.1 for pettyl
 
 on:
@@ -32,7 +32,7 @@ jobs:
       - name: Instalar dependencias del sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python2 python3
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc unzip zip zlib1g-dev python2 python3
           sudo ln -sf /usr/bin/python3 /usr/bin/python
           df -h
           free -h
@@ -79,6 +79,26 @@ jobs:
           echo "Espacio tras liberar .repo:"
           df -h
           du -sh . 2>/dev/null || true
+
+      - name: Excluir compatibility.zip del empaquetado OTA
+        run: |
+          set -euo pipefail
+          cd /home/runner/android/lineage
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("build/make/core/Makefile")
+          s = p.read_text()
+          needle = "$(call build-ota-package-target,$@,-k $(KEY_CERT_PAIR) --output_metadata_path $(INTERNAL_OTA_METADATA))"
+          fixed = needle[:-1] + " --skip_compatibility_check)"
+          if fixed in s:
+              print("El Makefile ya incluye --skip_compatibility_check")
+          elif s.count(needle) == 1:
+              p.write_text(s.replace(needle, fixed))
+              print("Makefile parcheado: --skip_compatibility_check agregado al empaquetado OTA")
+          else:
+              raise SystemExit(f"No se encontro la llamada esperada (coincidencias: {s.count(needle)})")
+          PY
+          grep -n -- '--skip_compatibility_check' build/make/core/Makefile
 
       - name: Compilar LineageOS
         run: |
@@ -148,6 +168,36 @@ jobs:
           fi
           exit "$BUILD_STATUS"
 
+      - name: Verificar OTA sin compatibility.zip (y corregir si hiciera falta)
+        if: success()
+        run: |
+          set -euo pipefail
+          cd /home/runner/android/lineage
+          shopt -s nullglob
+          zips=(out/target/product/pettyl/*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "ERROR: no se genero ningun ZIP de OTA"
+            exit 1
+          fi
+          list=$(mktemp)
+          trap 'rm -f "$list"' EXIT
+          for z in "${zips[@]}"; do
+            unzip -Z1 "$z" > "$list"
+            if grep -qx 'compatibility.zip' "$list"; then
+              echo "compatibility.zip presente en $z; corrigiendo y re-firmando..."
+              python3 "$GITHUB_WORKSPACE/.github/scripts/fix_ota_compat.py" \
+                --input "$z" \
+                --output "${z}.fixed" \
+                --remove compatibility.zip \
+                --key "$GITHUB_WORKSPACE/.github/keys/testkey.pk8"
+              mv "${z}.fixed" "$z"
+            fi
+            python3 "$GITHUB_WORKSPACE/.github/scripts/fix_ota_compat.py" \
+              --input "$z" \
+              --verify-only \
+              --key "$GITHUB_WORKSPACE/.github/keys/testkey.pk8"
+          done
+
       - name: Rescatar log (Siempre se ejecuta)
         if: always()
         uses: actions/upload-artifact@v4
@@ -189,6 +239,7 @@ jobs:
           - **Ejecución de origen:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           - **Commit:** ${GITHUB_SHA}
           - **Kernel incluido:** stock de Motorola 3.18.71-perf (prebuilt original del dispositivo). No incluye KenKernel.
+          - **Recovery:** OTA empaquetado sin compatibility.zip (--skip_compatibility_check); compatible con OrangeFox R11.1/TWRP sin el error de compatibilidad Treble.
           - **Firma:** userdebug / test-keys (OTA de tipo bloque).
 
           ## Instalación
