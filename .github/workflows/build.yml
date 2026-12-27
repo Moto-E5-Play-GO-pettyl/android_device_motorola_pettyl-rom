@@ -1,11 +1,11 @@
-# Version: 12 - Compilacion estable en runners de 150 GB: sin ccache, sin .repo y con monitor de disco/tiempo
+# Version: 13 - Compilacion estable (sin ccache/.repo, monitor de disco/tiempo) y publicacion automatica de la ROM en una GitHub Release
 name: Build LineageOS 17.1 for pettyl
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
   issues: write
 
@@ -168,6 +168,48 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           compression-level: 1
+
+      - name: Publicar ROM en GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd /home/runner/android/lineage
+          rom=$(ls -1 out/target/product/pettyl/lineage-17.1-*-UNOFFICIAL-pettyl.zip | head -n 1)
+          boot="out/target/product/pettyl/boot.img"
+          file_stamp=$(date -u +%Y%m%d-%H%M%S)
+          tag="lineage-17.1-${file_stamp}-pettyl"
+          (cd out/target/product/pettyl && sha256sum "$(basename "$rom")" boot.img > SHA256SUMS)
+
+          cat > RELEASE_NOTES.md <<EOF
+          Compilación de **LineageOS 17.1 (Android 10)** para el **Motorola Moto E5 Play Go (pettyl)**, generada automáticamente por GitHub Actions.
+
+          - **Ejecución de origen:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - **Commit:** ${GITHUB_SHA}
+          - **Kernel incluido:** stock de Motorola 3.18.71-perf (prebuilt original del dispositivo). No incluye KenKernel.
+          - **Firma:** userdebug / test-keys (OTA de tipo bloque).
+
+          ## Instalación
+          1. Haz copia de seguridad y ten el firmware stock a mano.
+          2. Requiere bootloader desbloqueado y un recovery personalizado (OrangeFox/TWRP). Si el recovery verifica firmas, desactívala (test-keys).
+          3. Si vienes de otra ROM, formatea data.
+          4. Flashea el ZIP y reinicia; el primer arranque puede tardar varios minutos. No incluye GApps.
+          5. Opcionalmente, flashea después el ZIP de KenKernel: https://github.com/Ken-perez/KenKernel/releases
+
+          > **Aviso:** ROM no probada en un teléfono físico. Si no arranca, restaura las particiones respaldadas.
+
+          Assets: ZIP de la ROM, boot.img y SHA256SUMS.
+          EOF
+
+          gh release create "$tag" \
+            "$rom" \
+            "$boot" \
+            "out/target/product/pettyl/SHA256SUMS" \
+            --target "$GITHUB_SHA" \
+            --title "LineageOS 17.1 para pettyl (${file_stamp} UTC)" \
+            --notes-file RELEASE_NOTES.md
 
       - name: Crear Issue si falla
         if: failure()
