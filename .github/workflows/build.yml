@@ -173,6 +173,13 @@ jobs:
         run: |
           set -euo pipefail
           cd /home/runner/android/lineage
+          # Guardia fail-closed: las carpetas raiz deben existir en el staging de la imagen de sistema
+          for d in firmware dsp persist fsg; do
+            if [ ! -d "out/target/product/pettyl/root/$d" ]; then
+              echo "ERROR: falta la carpeta raiz $d en out/target/product/pettyl/root (BOARD_ROOT_EXTRA_FOLDERS)" >&2
+              exit 1
+            fi
+          done
           shopt -s nullglob
           zips=(out/target/product/pettyl/*.zip)
           if [ ${#zips[@]} -eq 0 ]; then

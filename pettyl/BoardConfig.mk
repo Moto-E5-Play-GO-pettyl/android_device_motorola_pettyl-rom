@@ -44,7 +44,7 @@ BOARD_KERNEL_SEPARATED_DT := true
 BOARD_KERNEL_PREBUILT_DT := $(DEVICE_PATH)/prebuilts/dt.img
 
 BOARD_KERNEL_BASE := 0x80000000
-BOARD_KERNEL_CMDLINE := console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom user_debug=30 msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci lpm_levels.sleep_disabled=1 earlycon=msm_hsl_uart,0x78B0000 vmalloc=400M buildvariant=user
+BOARD_KERNEL_CMDLINE := console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom user_debug=30 msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci lpm_levels.sleep_disabled=1 earlycon=msm_hsl_uart,0x78B0000 vmalloc=400M
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_KERNEL_OFFSET := 0x00008000
 BOARD_RAMDISK_OFFSET := 0x01000000
@@ -83,7 +83,7 @@ TARGET_NO_RECOVERY := false
 # Puntos de montaje en la raiz system-as-root (root de system.img, solo lectura):
 # sin estas carpetas fallan los montajes de modem->/firmware, dsp->/dsp y persist->/persist,
 # fs_mgr_mount_all devuelve error y no se dispara el trigger nonencrypted.
-BOARD_ROOT_EXTRA_FOLDERS := firmware dsp persist
+BOARD_ROOT_EXTRA_FOLDERS := firmware dsp persist fsg
 BOARD_ROOT_EXTRA_SYMLINKS := 
 
 # Bootloader Assertion
